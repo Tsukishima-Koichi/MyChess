@@ -1,114 +1,145 @@
 #include "Board.h"
-#include <algorithm>
+#include "Rules.h"
 #include <iostream>
+#include <sstream>
+#include <cmath>
 
-Board::Board() : m_isWhiteTurn(true), m_status(GameStatus::Playing), m_currentMoveIndex(0) {
-    int initialBoard[8][8] = {
-        {-4, -2, -3, -5, -6, -3, -2, -4},
-        {-1, -1, -1, -1, -1, -1, -1, -1},
-        { 0,  0,  0,  0,  0,  0,  0,  0},
-        { 0,  0,  0,  0,  0,  0,  0,  0},
-        { 0,  0,  0,  0,  0,  0,  0,  0},
-        { 0,  0,  0,  0,  0,  0,  0,  0},
-        { 1,  1,  1,  1,  1,  1,  1,  1},
-        { 4,  2,  3,  5,  6,  3,  2,  4}
-    };
-    for (int i = 0; i < 8; i++)
-        for (int j = 0; j < 8; j++)
-            m_grid[i][j] = initialBoard[i][j];
-}
+Board::Board() { reset(); }
 
 int Board::getPieceAt(int x, int y) const {
-    if (x < 0 || x >= 8 || y < 0 || y >= 8) return 0;
-    return m_grid[y][x];
+    if (x < 0 || x>7 || y < 0 || y>7) return 0;
+    return grid[y][x];
 }
 
-bool Board::isValidGeometry(sf::Vector2i start, sf::Vector2i end) {
-    int piece = m_grid[start.y][start.x];
-    int target = m_grid[end.y][end.x];
-    int type = std::abs(piece);
+std::optional<MoveRecord> Board::getLastMove() const {
+    auto* m = history.getLastMove();
+    if (m) return *m;
+    return std::nullopt;
+}
 
-    if (start == end) return false;
-    if (target != 0 && (piece > 0) == (target > 0)) return false;
+bool Board::hasKingMoved(bool white) const { return white ? wKingMoved : bKingMoved; }
+bool Board::hasRookMoved(bool white, bool right) const {
+    if (white) return right ? wRookRMoved : wRookLMoved;
+    return right ? bRookRMoved : bRookLMoved;
+}
 
-    int dx = end.x - start.x;
-    int dy = end.y - start.y;
-    int absDx = std::abs(dx);
-    int absDy = std::abs(dy);
+// [–ﬁ∏¥ C3861]  µœ÷ findKing
+sf::Vector2i Board::findKing(bool isWhite) const {
+    int target = isWhite ? 6 : -6;
+    for (int r = 0; r < 8; ++r)
+        for (int c = 0; c < 8; ++c)
+            if (grid[r][c] == target) return { c, r };
+    return { -1, -1 };
+}
 
-    switch (type) {
-    case 1: // Pawn
-    {
-        int direction = (piece > 0) ? -1 : 1;
-        int startRow = (piece > 0) ? 6 : 1;
-        if (dx == 0) {
-            if (dy == direction && target == 0) return true;
-            if (start.y == startRow && dy == 2 * direction && target == 0 && m_grid[start.y + direction][start.x] == 0) return true;
+void Board::reset() {
+    int initial[8][8] = {
+        {-4, -2, -3, -5, -6, -3, -2, -4},
+        {-1, -1, -1, -1, -1, -1, -1, -1},
+        {0,0,0,0,0,0,0,0}, {0,0,0,0,0,0,0,0}, {0,0,0,0,0,0,0,0}, {0,0,0,0,0,0,0,0},
+        {1,1,1,1,1,1,1,1},
+        {4, 2, 3, 5, 6, 3, 2, 4}
+    };
+    for (int i = 0; i < 8; i++) for (int j = 0; j < 8; j++) grid[i][j] = initial[i][j];
+    isWhiteTurn = true;
+    status = GameStatus::Playing;
+
+    wKingMoved = bKingMoved = wRookLMoved = wRookRMoved = bRookLMoved = bRookRMoved = false;
+}
+
+void Board::applyMoveInternal(const MoveRecord& m) {
+    int p = (m.promotionPiece != 0) ? m.promotionPiece : m.pieceMoved;
+    grid[m.end.y][m.end.x] = p;
+    grid[m.start.y][m.start.x] = 0;
+
+    if (m.isEnPassant) {
+        grid[m.start.y][m.end.x] = 0;
+    }
+
+    if (m.isCastleShort) {
+        int row = m.start.y;
+        grid[row][5] = grid[row][7];
+        grid[row][7] = 0;
+    }
+    if (m.isCastleLong) {
+        int row = m.start.y;
+        grid[row][3] = grid[row][0];
+        grid[row][0] = 0;
+    }
+
+    int t = std::abs(m.pieceMoved);
+    if (t == 6) {
+        if (m.pieceMoved > 0) wKingMoved = true; else bKingMoved = true;
+    }
+    if (t == 4) {
+        if (m.start.x == 0 && m.start.y == 7) wRookLMoved = true;
+        if (m.start.x == 7 && m.start.y == 7) wRookRMoved = true;
+        if (m.start.x == 0 && m.start.y == 0) bRookLMoved = true;
+        if (m.start.x == 7 && m.start.y == 0) bRookRMoved = true;
+    }
+
+    isWhiteTurn = !isWhiteTurn;
+}
+
+void Board::rebuild() {
+    reset();
+    int limit = history.playbackIndex;
+
+    std::vector<MoveRecord> movesToPlay;
+
+    if (history.activeVariation == -1) {
+        for (int i = 0; i < limit && i < history.mainLine.size(); ++i) movesToPlay.push_back(history.mainLine[i]);
+    }
+    else {
+        const auto& var = history.variations[history.activeVariation];
+        for (int i = 0; i < var.startMoveIndex && i < history.mainLine.size(); ++i) movesToPlay.push_back(history.mainLine[i]);
+        int rel = limit - var.startMoveIndex;
+        for (int i = 0; i < rel && i < var.moves.size(); ++i) movesToPlay.push_back(var.moves[i]);
+    }
+
+    for (const auto& m : movesToPlay) applyMoveInternal(m);
+
+    bool inCheck = Rules::isSquareAttacked(*this, findKing(isWhiteTurn), !isWhiteTurn);
+
+    bool hasLegal = false;
+    for (int i = 0; i < 8; i++) for (int j = 0; j < 8; j++) {
+        int p = grid[i][j];
+        if (p != 0 && (p > 0) == isWhiteTurn) {
+            if (!getValidMoves({ j,i }).empty()) { hasLegal = true; break; }
         }
-        if (absDx == 1 && dy == direction && target != 0) return true;
-        return false;
     }
-    case 2: // Knight
-        return (absDx == 1 && absDy == 2) || (absDx == 2 && absDy == 1);
-    case 3: // Bishop
-        if (absDx == absDy) return isPathClear(start, end);
-        return false;
-    case 4: // Rook
-        if (dx == 0 || dy == 0) return isPathClear(start, end);
-        return false;
-    case 5: // Queen
-        if (dx == 0 || dy == 0 || absDx == absDy) return isPathClear(start, end);
-        return false;
-    case 6: // King
-        return absDx <= 1 && absDy <= 1;
+
+    if (!hasLegal) {
+        if (inCheck) status = isWhiteTurn ? GameStatus::BlackWins : GameStatus::WhiteWins;
+        else status = GameStatus::Stalemate;
     }
-    return false;
-}
-
-bool Board::isPathClear(sf::Vector2i start, sf::Vector2i end) {
-    int dx = end.x - start.x;
-    int dy = end.y - start.y;
-    int steps = std::max(std::abs(dx), std::abs(dy));
-    int xDir = (dx == 0) ? 0 : (dx / std::abs(dx));
-    int yDir = (dy == 0) ? 0 : (dy / std::abs(dy));
-
-    for (int i = 1; i < steps; i++) {
-        if (m_grid[start.y + i * yDir][start.x + i * xDir] != 0) return false;
+    else {
+        status = GameStatus::Playing;
     }
-    return true;
-}
-
-bool Board::testMove(sf::Vector2i start, sf::Vector2i end) {
-    int piece = m_grid[start.y][start.x];
-    int target = m_grid[end.y][end.x];
-
-    m_grid[end.y][end.x] = piece;
-    m_grid[start.y][start.x] = 0;
-
-    bool mySide = (piece > 0);
-    bool safe = !isInCheck(mySide);
-
-    m_grid[start.y][start.x] = piece;
-    m_grid[end.y][end.x] = target;
-
-    return safe;
 }
 
 std::vector<sf::Vector2i> Board::getValidMoves(sf::Vector2i start) {
     std::vector<sf::Vector2i> moves;
-    if (m_status != GameStatus::Playing) return moves;
+    if (status != GameStatus::Playing) return moves;
 
-    int piece = m_grid[start.y][start.x];
-    if (piece == 0) return moves;
-    if ((piece > 0) != m_isWhiteTurn) return moves;
+    int p = grid[start.y][start.x];
+    if (p == 0 || (p > 0) != isWhiteTurn) return moves;
 
-    for (int i = 0; i < 8; ++i) {
-        for (int j = 0; j < 8; ++j) {
-            sf::Vector2i end = { j, i };
-            if (isValidGeometry(start, end)) {
-                if (testMove(start, end)) {
+    for (int i = 0; i < 8; i++) {
+        for (int j = 0; j < 8; j++) {
+            sf::Vector2i end = { j,i };
+            if (Rules::isPseudoLegal(*this, start, end)) {
+                int backupGrid[8][8];
+                for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) backupGrid[r][c] = grid[r][c];
+
+                grid[end.y][end.x] = grid[start.y][start.x];
+                grid[start.y][start.x] = 0;
+
+                if (!Rules::isSquareAttacked(*this, findKing(isWhiteTurn), !isWhiteTurn)) {
                     moves.push_back(end);
                 }
+
+                for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) grid[r][c] = backupGrid[r][c];
             }
         }
     }
@@ -116,131 +147,120 @@ std::vector<sf::Vector2i> Board::getValidMoves(sf::Vector2i start) {
 }
 
 bool Board::tryMove(sf::Vector2i start, sf::Vector2i end) {
-    std::vector<sf::Vector2i> valid = getValidMoves(start);
-    bool isLegal = false;
-    for (auto& p : valid) { if (p == end) { isLegal = true; break; } }
-    if (!isLegal) return false;
+    auto valid = getValidMoves(start);
+    bool found = false;
+    for (auto m : valid) if (m == end) found = true;
+    if (!found) return false;
 
-    if (m_currentMoveIndex < m_history.size()) {
-        m_history.erase(m_history.begin() + m_currentMoveIndex, m_history.end());
+    int p = grid[start.y][start.x];
+
+    if (std::abs(p) == 1 && (end.y == 0 || end.y == 7)) {
+        status = GameStatus::Promoting;
+        promotionStart = start;
+        promotionEnd = end;
+        return false;
     }
 
-    int piece = m_grid[start.y][start.x];
-    int target = m_grid[end.y][end.x];
+    MoveRecord rec;
+    rec.start = start; rec.end = end;
+    rec.pieceMoved = p;
+    rec.pieceCaptured = grid[end.y][end.x];
 
-    MoveRecord record;
-    record.start = start;
-    record.end = end;
-    record.pieceMoved = piece;
-    record.pieceCaptured = target;
-    record.notation = generateNotation(start, end, piece);
+    if (std::abs(p) == 6 && std::abs(start.x - end.x) > 1) {
+        if (end.x > start.x) rec.isCastleShort = true; else rec.isCastleLong = true;
+    }
+    if (std::abs(p) == 1 && start.x != end.x && grid[end.y][end.x] == 0) {
+        rec.isEnPassant = true;
+    }
 
-    m_grid[end.y][end.x] = piece;
-    m_grid[start.y][start.x] = 0;
+    bool capture = (rec.pieceCaptured != 0) || rec.isEnPassant;
+    rec.san = generateSAN(start, end, p, capture, rec.isCastleShort, rec.isCastleLong);
 
-    m_history.push_back(record);
-    m_currentMoveIndex++;
-    m_isWhiteTurn = !m_isWhiteTurn;
-
-    updateGameStatus();
+    history.addMove(rec);
+    rebuild();
     return true;
 }
 
-void Board::undo() {
-    if (!canUndo()) return;
+void Board::finalizePromotion(int pieceCode) {
+    if (status != GameStatus::Promoting) return;
 
-    m_currentMoveIndex--;
-    const MoveRecord& record = m_history[m_currentMoveIndex];
+    MoveRecord rec;
+    rec.start = promotionStart; rec.end = promotionEnd;
+    rec.pieceMoved = grid[promotionStart.y][promotionStart.x];
+    rec.pieceCaptured = grid[promotionEnd.y][promotionEnd.x];
+    rec.promotionPiece = pieceCode;
 
-    m_grid[record.start.y][record.start.x] = record.pieceMoved;
-    m_grid[record.end.y][record.end.x] = record.pieceCaptured;
+    bool capture = (rec.pieceCaptured != 0);
+    rec.san = generateSAN(promotionStart, promotionEnd, rec.pieceMoved, capture, false, false);
 
-    m_isWhiteTurn = !m_isWhiteTurn;
-    m_status = GameStatus::Playing;
+    char pChar = ' ';
+    int t = std::abs(pieceCode);
+    if (t == 5) pChar = 'Q'; else if (t == 4) pChar = 'R'; else if (t == 3) pChar = 'B'; else if (t == 2) pChar = 'N';
+    rec.san += "=";
+    rec.san += pChar;
+
+    history.addMove(rec);
+    status = GameStatus::Playing;
+    rebuild();
 }
 
-void Board::redo() {
-    if (!canRedo()) return;
+std::string Board::generateSAN(sf::Vector2i start, sf::Vector2i end, int piece, bool capture, bool isCastleS, bool isCastleL) {
+    if (isCastleS) return "O-O";
+    if (isCastleL) return "O-O-O";
 
-    const MoveRecord& record = m_history[m_currentMoveIndex];
-    m_currentMoveIndex++;
+    std::stringstream ss;
+    int type = std::abs(piece);
+    char files[] = "abcdefgh";
 
-    m_grid[record.end.y][record.end.x] = record.pieceMoved;
-    m_grid[record.start.y][record.start.x] = 0;
+    if (type != 1) {
+        if (type == 2) ss << 'N'; else if (type == 3) ss << 'B'; else if (type == 4) ss << 'R';
+        else if (type == 5) ss << 'Q'; else if (type == 6) ss << 'K';
 
-    m_isWhiteTurn = !m_isWhiteTurn;
-    updateGameStatus();
-}
-
-bool Board::canUndo() const { return m_currentMoveIndex > 0; }
-bool Board::canRedo() const { return m_currentMoveIndex < m_history.size(); }
-
-sf::Vector2i Board::findKing(bool isWhite) {
-    int target = isWhite ? 6 : -6;
-    for (int i = 0; i < 8; ++i)
-        for (int j = 0; j < 8; ++j)
-            if (m_grid[i][j] == target) return { j, i };
-    return { -1, -1 };
-}
-
-bool Board::isInCheck(bool isWhite) {
-    sf::Vector2i kingPos = findKing(isWhite);
-    if (kingPos.x == -1) return true;
-
-    for (int i = 0; i < 8; ++i) {
-        for (int j = 0; j < 8; ++j) {
-            int piece = m_grid[i][j];
-            if (piece == 0) continue;
-            if ((isWhite && piece < 0) || (!isWhite && piece > 0)) {
-                if (isValidGeometry({ j, i }, kingPos)) return true;
-            }
-        }
-    }
-    return false;
-}
-
-void Board::updateGameStatus() {
-    bool hasLegalMove = false;
-    for (int i = 0; i < 8; ++i) {
-        for (int j = 0; j < 8; ++j) {
-            int piece = m_grid[i][j];
-            if (piece != 0 && (piece > 0) == m_isWhiteTurn) {
-                if (!getValidMoves({ j, i }).empty()) {
-                    hasLegalMove = true;
-                    goto CheckEnd;
+        std::vector<sf::Vector2i> others;
+        for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) {
+            if (c == start.x && r == start.y) continue;
+            if (grid[r][c] == piece) {
+                if (Rules::isPseudoLegal(*this, { c,r }, end)) {
+                    others.push_back({ c,r });
                 }
             }
         }
-    }
 
-CheckEnd:
-    if (hasLegalMove) {
-        m_status = GameStatus::Playing;
+        if (!others.empty()) {
+            bool fileMatch = false;
+            bool rankMatch = false;
+            for (auto o : others) {
+                if (o.x == start.x) fileMatch = true;
+                if (o.y == start.y) rankMatch = true;
+            }
+            if (!fileMatch) ss << files[start.x];
+            else if (!rankMatch) ss << (8 - start.y);
+            else ss << files[start.x] << (8 - start.y);
+        }
     }
     else {
-        if (isInCheck(m_isWhiteTurn)) {
-            m_status = m_isWhiteTurn ? GameStatus::BlackWins : GameStatus::WhiteWins;
-        }
-        else {
-            m_status = GameStatus::Stalemate;
-        }
+        if (capture) ss << files[start.x];
     }
-}
 
-std::string Board::generateNotation(sf::Vector2i start, sf::Vector2i end, int piece) {
-    char cols[] = "abcdefgh";
-    std::string s = "";
-    int type = std::abs(piece);
-    if (type == 2) s += "N";
-    else if (type == 3) s += "B";
-    else if (type == 4) s += "R";
-    else if (type == 5) s += "Q";
-    else if (type == 6) s += "K";
+    if (capture) ss << 'x';
+    ss << files[end.x] << (8 - end.y);
 
-    s += cols[start.x];
-    s += std::to_string(8 - start.y);
-    s += (m_grid[end.y][end.x] != 0 ? "x" : "-");
-    s += cols[end.x];
-    s += std::to_string(8 - end.y);
-    return s;
+    int backupGrid[8][8];
+    for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) backupGrid[r][c] = grid[r][c];
+
+    int finalP = piece;
+    grid[end.y][end.x] = finalP;
+    grid[start.y][start.x] = 0;
+    if (capture && grid[start.y][end.x] != 0 && type == 1 && start.x != end.x)
+        grid[start.y][end.x] = 0;
+
+    bool check = Rules::isSquareAttacked(*this, findKing(!isWhiteTurn), isWhiteTurn);
+
+    if (check) {
+        ss << "+";
+    }
+
+    for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) grid[r][c] = backupGrid[r][c];
+
+    return ss.str();
 }

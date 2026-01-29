@@ -1,175 +1,121 @@
 #include <SFML/Graphics.hpp>
+#include <iostream>
+#include <optional>
 #include "Config.h"
 #include "ResourceManager.h"
 #include "Board.h"
-#include <vector>
-#include <iostream>
-#include <functional>
-#include <optional>
+#include "ControlPanel.h"
 
 // Colors
 const sf::Color HIGHLIGHT_COLOR = sf::Color(20, 200, 50, 150);
 const sf::Color CHECK_COLOR = sf::Color(255, 50, 50, 180);
-const sf::Color PANEL_BG_COLOR = sf::Color(50, 50, 50);
-const sf::Color TEXT_COLOR = sf::Color::White;
-const sf::Color BUTTON_COLOR = sf::Color(80, 80, 80);
-const sf::Color BUTTON_HOVER_COLOR = sf::Color(100, 100, 100);
-
-// [修复 1] Button 结构体增加构造函数，因为 sf::Text 在 SFML 3.0 必须初始化 Font
-struct Button {
-    sf::RectangleShape shape;
-    sf::Text text;
-    std::function<void()> onClick;
-
-    // 构造函数：必须传入 font 来初始化 sf::Text
-    Button(const sf::Font& font) : text(font) {
-        shape.setFillColor(BUTTON_COLOR);
-        text.setFillColor(sf::Color::White);
-        text.setCharacterSize(20);
-    }
-
-    void draw(sf::RenderWindow& window) {
-        window.draw(shape);
-        window.draw(text);
-    }
-
-    bool handleEvent(const sf::Event& event, const sf::RenderWindow& window) {
-        if (event.is<sf::Event::MouseButtonPressed>()) {
-            if (event.getIf<sf::Event::MouseButtonPressed>()->button == sf::Mouse::Button::Left) {
-                sf::Vector2i mouse = sf::Mouse::getPosition(window);
-                // [修复 2] 使用 Vector2f 传参
-                if (shape.getGlobalBounds().contains(sf::Vector2f((float)mouse.x, (float)mouse.y))) {
-                    if (onClick) onClick();
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    void update(const sf::RenderWindow& window) {
-        sf::Vector2i mouse = sf::Mouse::getPosition(window);
-        if (shape.getGlobalBounds().contains(sf::Vector2f((float)mouse.x, (float)mouse.y))) {
-            shape.setFillColor(BUTTON_HOVER_COLOR);
-        }
-        else {
-            shape.setFillColor(BUTTON_COLOR);
-        }
-    }
-};
+const sf::Color PROMO_BG_COLOR = sf::Color(200, 200, 200, 230);
 
 int main() {
-    sf::RenderWindow window(sf::VideoMode({ (unsigned int)WINDOW_WIDTH, (unsigned int)WINDOW_HEIGHT }), "MyChess - Lichess Style", sf::Style::Close);
+    sf::RenderWindow window(sf::VideoMode({ (unsigned int)WINDOW_WIDTH, (unsigned int)WINDOW_HEIGHT }), "MyChess - Pro Edition", sf::Style::Default);
     window.setFramerateLimit(60);
 
-    // [修复 3] SFML 3.0 必须通过构造函数加载 Font，没有 loadFromFile 了
-    // 这里的 try-catch 是为了防止路径错误直接崩溃
+    // [新增] 设置窗口图标 (Logo)
+    sf::Image icon;
+    if (icon.loadFromFile(PATH_ICON)) {
+        // SFML 3.0: setIcon(size, pixels)
+        window.setIcon(icon.getSize(), icon.getPixelsPtr());
+    }
+    else {
+        std::cerr << "Warning: Could not load icon from " << PATH_ICON << std::endl;
+    }
+
     std::optional<sf::Font> fontOpt;
     try {
         fontOpt.emplace(PATH_FONT);
     }
     catch (...) {
-        std::cerr << "Error: Could not load font from " << PATH_FONT << std::endl;
         return -1;
     }
     const sf::Font& font = *fontOpt;
 
     ResourceManager res;
     Board gameBoard;
+    ControlPanel panel(font);
 
-    // --- UI Init ---
-    sf::RectangleShape panelBg({ PANEL_WIDTH, (float)WINDOW_HEIGHT });
-    // [修复 4] setPosition 使用 {x, y}
-    panelBg.setPosition({ CELL_SIZE * 8, 0.f });
-    panelBg.setFillColor(PANEL_BG_COLOR);
-
-    // Status Text
-    sf::Text statusText(font);
-    statusText.setCharacterSize(24);
-    statusText.setFillColor(sf::Color::White);
-    statusText.setPosition({ CELL_SIZE * 8 + 20, 20.f });
-
-    // History Text
-    sf::Text historyText(font);
-    historyText.setCharacterSize(18);
-    historyText.setFillColor(sf::Color(200, 200, 200));
-    historyText.setPosition({ CELL_SIZE * 8 + 20, 80.f });
-
-    // Buttons (使用 font 初始化)
-    Button btnUndo(font), btnRedo(font);
-
-    btnUndo.shape.setSize({ 80.f, 40.f });
-    btnUndo.shape.setPosition({ CELL_SIZE * 8 + 20, (float)WINDOW_HEIGHT - 60 });
-    btnUndo.text.setString("Undo");
-    // 居中计算
-    btnUndo.text.setPosition({ btnUndo.shape.getPosition().x + 18, btnUndo.shape.getPosition().y + 8 });
-    btnUndo.onClick = [&]() { gameBoard.undo(); };
-
-    btnRedo.shape.setSize({ 80.f, 40.f });
-    btnRedo.shape.setPosition({ CELL_SIZE * 8 + 120, (float)WINDOW_HEIGHT - 60 });
-    btnRedo.text.setString("Redo");
-    btnRedo.text.setPosition({ btnRedo.shape.getPosition().x + 18, btnRedo.shape.getPosition().y + 8 });
-    btnRedo.onClick = [&]() { gameBoard.redo(); };
-
-    // Game Logic Variables
     sf::Vector2i selectedSquare = { -1, -1 };
     std::vector<sf::Vector2i> validMoves;
     sf::RectangleShape highlightRect({ CELL_SIZE, CELL_SIZE });
     sf::CircleShape hintDot(CELL_SIZE / 8.0f);
     hintDot.setFillColor(HIGHLIGHT_COLOR);
-    // [修复 5] setOrigin 使用 {x, y}
     hintDot.setOrigin({ hintDot.getRadius(), hintDot.getRadius() });
 
     sf::Sprite sBoard(res.getBoardTexture());
-    sf::Vector2u boardSize = res.getBoardTexture().getSize();
-    if (boardSize.x > 0) {
-        // [修复 6] setScale 使用 {x, y}
-        sBoard.setScale({ 800.0f / boardSize.x, 800.0f / boardSize.y });
-    }
+
+    float boardScale = 1.0f;
+    float boardOffsetX = 0.0f;
+    float boardOffsetY = 0.0f;
 
     while (window.isOpen()) {
         while (const std::optional event = window.pollEvent()) {
-            if (event->is<sf::Event::Closed>()) {
-                window.close();
+            if (event->is<sf::Event::Closed>()) window.close();
+
+            if (const auto* resized = event->getIf<sf::Event::Resized>()) {
+                sf::FloatRect visibleArea({ 0.f, 0.f }, { static_cast<float>(resized->size.x), static_cast<float>(resized->size.y) });
+                window.setView(sf::View(visibleArea));
             }
 
-            if (btnUndo.handleEvent(*event, window) || btnRedo.handleEvent(*event, window)) {
+            if (panel.handleEvent(*event, window, gameBoard)) {
                 selectedSquare = { -1, -1 };
                 validMoves.clear();
+                continue;
             }
 
-            if (const auto* mouseEvent = event->getIf<sf::Event::MouseButtonPressed>()) {
-                if (mouseEvent->button == sf::Mouse::Button::Left) {
-                    sf::Vector2i mousePos = sf::Mouse::getPosition(window);
+            if (const auto* mouse = event->getIf<sf::Event::MouseButtonPressed>()) {
+                if (mouse->button == sf::Mouse::Button::Left) {
+                    float mx = static_cast<float>(mouse->position.x);
+                    float my = static_cast<float>(mouse->position.y);
 
-                    if (mousePos.x < CELL_SIZE * 8) {
-                        int x = mousePos.x / (int)CELL_SIZE;
-                        int y = mousePos.y / (int)CELL_SIZE;
+                    float localX = (mx - boardOffsetX) / boardScale;
+                    float localY = (my - boardOffsetY) / boardScale;
 
-                        if (x >= 0 && x < 8 && y >= 0 && y < 8) {
+                    if (localX >= 0 && localX < CELL_SIZE * 8 && localY >= 0 && localY < CELL_SIZE * 8) {
+                        int x = static_cast<int>(localX / CELL_SIZE);
+                        int y = static_cast<int>(localY / CELL_SIZE);
+
+                        if (gameBoard.status == GameStatus::Promoting) {
+                            int promoX = gameBoard.promotionEnd.x;
+                            if (x == promoX) {
+                                bool white = gameBoard.isWhiteTurn;
+                                int type = 0;
+                                if (white) {
+                                    if (y == 0) type = 5; else if (y == 1) type = 4;
+                                    else if (y == 2) type = 3; else if (y == 3) type = 2;
+                                }
+                                else {
+                                    if (y == 7) type = -5; else if (y == 6) type = -4;
+                                    else if (y == 5) type = -3; else if (y == 4) type = -2;
+                                }
+                                if (type != 0) {
+                                    gameBoard.finalizePromotion(type);
+                                    res.playSound(false);
+                                }
+                            }
+                        }
+                        else {
                             if (selectedSquare.x == -1) {
-                                int piece = gameBoard.getPieceAt(x, y);
-                                if (piece != 0 && (piece > 0) == gameBoard.isWhiteTurn()) {
+                                int p = gameBoard.getPieceAt(x, y);
+                                if (p != 0 && (p > 0) == gameBoard.isWhiteTurn) {
                                     selectedSquare = { x, y };
                                     validMoves = gameBoard.getValidMoves(selectedSquare);
                                 }
                             }
                             else {
-                                int targetPiece = gameBoard.getPieceAt(x, y);
-                                bool isSelf = (targetPiece != 0) && ((targetPiece > 0) == gameBoard.isWhiteTurn());
-
-                                if (isSelf) {
+                                int target = gameBoard.getPieceAt(x, y);
+                                bool self = (target != 0) && ((target > 0) == gameBoard.isWhiteTurn);
+                                if (self) {
                                     selectedSquare = { x, y };
                                     validMoves = gameBoard.getValidMoves(selectedSquare);
                                 }
                                 else {
                                     bool moved = gameBoard.tryMove(selectedSquare, { x, y });
                                     if (moved) {
-                                        const auto& hist = gameBoard.getHistory();
-                                        if (!hist.empty()) {
-                                            bool isCapture = (hist.back().pieceCaptured != 0);
-                                            res.playSound(isCapture);
-                                        }
+                                        if (auto last = gameBoard.getLastMove()) res.playSound(last->pieceCaptured != 0);
                                         selectedSquare = { -1, -1 };
                                         validMoves.clear();
                                     }
@@ -182,73 +128,78 @@ int main() {
                         validMoves.clear();
                     }
                 }
+                else if (mouse->button == sf::Mouse::Button::Right) {
+                    selectedSquare = { -1, -1 };
+                    validMoves.clear();
+                }
             }
         }
 
-        btnUndo.update(window);
-        btnRedo.update(window);
+        sf::Vector2u winSize = window.getSize();
+        float panelW = (winSize.x < 600) ? 300.f : 400.f;
+        float boardAreaW = static_cast<float>(winSize.x) - panelW;
+        float boardAreaH = static_cast<float>(winSize.y);
 
-        // Update Text
-        GameStatus status = gameBoard.getStatus();
-        std::string statusStr;
-        if (status == GameStatus::Playing) {
-            statusStr = gameBoard.isWhiteTurn() ? "Turn: White" : "Turn: Black";
-            if (gameBoard.isInCheck(gameBoard.isWhiteTurn())) {
-                statusStr += " (Check!)";
-            }
-        }
-        else if (status == GameStatus::WhiteWins) {
-            statusStr = "Game Over: White Wins!";
-        }
-        else if (status == GameStatus::BlackWins) {
-            statusStr = "Game Over: Black Wins!";
-        }
-        else {
-            statusStr = "Game Over: Stalemate!";
-        }
-        statusText.setString(statusStr);
+        float rawBoardSize = CELL_SIZE * 8;
+        float scaleX = boardAreaW / rawBoardSize;
+        float scaleY = boardAreaH / rawBoardSize;
+        boardScale = std::min(scaleX, scaleY);
+        boardScale *= 0.95f;
 
-        std::string histStr = "History:\n";
-        const auto& history = gameBoard.getHistory();
-        int startIdx = std::max(0, (int)history.size() - 20);
-        for (int i = startIdx; i < history.size(); ++i) {
-            std::string s = std::to_string(i + 1) + ". " + history[i].notation + "\n";
-            if (i == gameBoard.getCurrentMoveIndex() - 1) s += " <";
-            histStr += s;
-        }
-        if (gameBoard.getCurrentMoveIndex() < history.size()) {
-            histStr += "\n[Rolling back...]\n(New move will overwrite)";
-        }
-        historyText.setString(histStr);
+        boardOffsetX = (boardAreaW - rawBoardSize * boardScale) / 2.0f;
+        boardOffsetY = (boardAreaH - rawBoardSize * boardScale) / 2.0f;
 
-        // Draw
         window.clear();
-        window.draw(sBoard);
+
+        sf::Vector2u texSize = res.getBoardTexture().getSize();
+        if (texSize.x > 0) {
+            sBoard.setScale({
+                (rawBoardSize / static_cast<float>(texSize.x)) * boardScale,
+                (rawBoardSize / static_cast<float>(texSize.y)) * boardScale
+                });
+            sBoard.setPosition({ boardOffsetX, boardOffsetY });
+            window.draw(sBoard);
+        }
+
+        auto drawOnBoard = [&](sf::Shape& shape, int x, int y) {
+            shape.setScale({ boardScale, boardScale });
+            shape.setPosition({
+                boardOffsetX + static_cast<float>(x) * CELL_SIZE * boardScale,
+                boardOffsetY + static_cast<float>(y) * CELL_SIZE * boardScale
+                });
+            window.draw(shape);
+            };
 
         if (selectedSquare.x != -1) {
             highlightRect.setFillColor(HIGHLIGHT_COLOR);
-            highlightRect.setPosition({ (float)selectedSquare.x * CELL_SIZE, (float)selectedSquare.y * CELL_SIZE });
-            window.draw(highlightRect);
+            drawOnBoard(highlightRect, selectedSquare.x, selectedSquare.y);
 
-            for (const auto& move : validMoves) {
-                float px = move.x * CELL_SIZE;
-                float py = move.y * CELL_SIZE;
-                if (gameBoard.getPieceAt(move.x, move.y) != 0) {
-                    highlightRect.setPosition({ px, py });
+            for (auto& m : validMoves) {
+                if (gameBoard.getPieceAt(m.x, m.y) != 0) {
+                    highlightRect.setPosition({
+                        boardOffsetX + static_cast<float>(m.x) * CELL_SIZE * boardScale,
+                        boardOffsetY + static_cast<float>(m.y) * CELL_SIZE * boardScale
+                        });
+                    highlightRect.setScale({ boardScale, boardScale });
                     window.draw(highlightRect);
                 }
                 else {
-                    hintDot.setPosition({ px + CELL_SIZE / 2, py + CELL_SIZE / 2 });
+                    hintDot.setPosition({
+                        boardOffsetX + (static_cast<float>(m.x) + 0.5f) * CELL_SIZE * boardScale,
+                        boardOffsetY + (static_cast<float>(m.y) + 0.5f) * CELL_SIZE * boardScale
+                        });
+                    hintDot.setScale({ boardScale, boardScale });
                     window.draw(hintDot);
                 }
             }
         }
 
-        if (status == GameStatus::Playing && gameBoard.isInCheck(gameBoard.isWhiteTurn())) {
-            sf::Vector2i kingPos = gameBoard.findKing(gameBoard.isWhiteTurn());
-            highlightRect.setFillColor(CHECK_COLOR);
-            highlightRect.setPosition({ (float)kingPos.x * CELL_SIZE, (float)kingPos.y * CELL_SIZE });
-            window.draw(highlightRect);
+        if (gameBoard.status == GameStatus::Playing) {
+            sf::Vector2i kPos = gameBoard.findKing(gameBoard.isWhiteTurn);
+            if (kPos.x != -1 && Rules::isSquareAttacked(gameBoard, kPos, !gameBoard.isWhiteTurn)) {
+                highlightRect.setFillColor(CHECK_COLOR);
+                drawOnBoard(highlightRect, kPos.x, kPos.y);
+            }
         }
 
         for (int i = 0; i < 8; i++) {
@@ -256,23 +207,55 @@ int main() {
                 int code = gameBoard.getPieceAt(j, i);
                 if (code != 0) {
                     const sf::Texture& t = res.getTexture(code);
+                    sf::Sprite s(t);
                     if (t.getSize().x > 0) {
-                        sf::Sprite sPiece(t);
-                        float scale = 90.0f / (float)t.getSize().x;
-                        sPiece.setScale({ scale, scale });
-                        sPiece.setPosition({ j * CELL_SIZE + 5.0f, i * CELL_SIZE + 5.0f });
-                        window.draw(sPiece);
+                        float baseScale = 90.0f / static_cast<float>(t.getSize().x);
+                        s.setScale({ baseScale * boardScale, baseScale * boardScale });
+                        s.setPosition({
+                            boardOffsetX + (static_cast<float>(j) * CELL_SIZE + 5.0f) * boardScale,
+                            boardOffsetY + (static_cast<float>(i) * CELL_SIZE + 5.0f) * boardScale
+                            });
+                        window.draw(s);
                     }
                 }
             }
         }
 
-        window.draw(panelBg);
-        window.draw(statusText);
-        window.draw(historyText);
-        btnUndo.draw(window);
-        btnRedo.draw(window);
+        if (gameBoard.status == GameStatus::Promoting) {
+            int x = gameBoard.promotionEnd.x;
+            bool white = gameBoard.isWhiteTurn;
+            sf::RectangleShape bgRect({ CELL_SIZE, CELL_SIZE * 4 });
+            bgRect.setFillColor(PROMO_BG_COLOR);
 
+            float startY = white ? 0.f : (CELL_SIZE * 4);
+            bgRect.setSize({ CELL_SIZE * boardScale, CELL_SIZE * 4 * boardScale });
+            bgRect.setPosition({
+                boardOffsetX + static_cast<float>(x) * CELL_SIZE * boardScale,
+                boardOffsetY + startY * boardScale
+                });
+            window.draw(bgRect);
+
+            int pieces[] = { 5, 4, 3, 2 };
+            for (int i = 0; i < 4; ++i) {
+                int pCode = white ? pieces[i] : -pieces[i];
+                float dy = white ? (static_cast<float>(i) * CELL_SIZE) : ((7.f - static_cast<float>(i)) * CELL_SIZE);
+
+                const sf::Texture& t = res.getTexture(pCode);
+                sf::Sprite s(t);
+                if (t.getSize().x > 0) {
+                    float sc = 90.0f / static_cast<float>(t.getSize().x);
+                    s.setScale({ sc * boardScale, sc * boardScale });
+                    s.setPosition({
+                        boardOffsetX + (static_cast<float>(x) * CELL_SIZE + 5.f) * boardScale,
+                        boardOffsetY + (dy + 5.f) * boardScale
+                        });
+                    window.draw(s);
+                }
+            }
+        }
+
+        // [修改] 传递 board 而不是 board.history
+        panel.draw(window, gameBoard);
         window.display();
     }
     return 0;
