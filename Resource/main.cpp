@@ -1,262 +1,190 @@
-#include <SFML/Graphics.hpp>
-#include <iostream>
-#include <optional>
-#include "Config.h"
-#include "ResourceManager.h"
-#include "Board.h"
-#include "ControlPanel.h"
+#include <Windows.h>
+#include <string>
+#include <wrl.h>
+#include <vector>
+#include <sstream>
+#include <filesystem>
+#include <algorithm>
+#include <ShellScalingApi.h>
+#pragma comment(lib, "Shcore.lib")
 
-// Colors
-const sf::Color HIGHLIGHT_COLOR = sf::Color(20, 200, 50, 150);
-const sf::Color CHECK_COLOR = sf::Color(255, 50, 50, 180);
-const sf::Color PROMO_BG_COLOR = sf::Color(200, 200, 200, 230);
+#include "WebView2.h"
+#include "../Header/Board.h"
 
-int main() {
-    sf::RenderWindow window(sf::VideoMode({ (unsigned int)WINDOW_WIDTH, (unsigned int)WINDOW_HEIGHT }), "MyChess - Pro Edition", sf::Style::Default);
-    window.setFramerateLimit(60);
+using namespace Microsoft::WRL;
+namespace fs = std::filesystem;
 
-    // [新增] 设置窗口图标 (Logo)
-    sf::Image icon;
-    if (icon.loadFromFile(PATH_ICON)) {
-        // SFML 3.0: setIcon(size, pixels)
-        window.setIcon(icon.getSize(), icon.getPixelsPtr());
-    }
+Board g_board;
+ComPtr<ICoreWebView2Controller> webviewController;
+ComPtr<ICoreWebView2> webview;
+
+void SendMessageToWeb(const std::wstring& type, const std::string& data) {
+    if (!webview) return;
+    std::wstring wData(data.begin(), data.end());
+    std::wstring json = L"{\"type\":\"" + type + L"\", \"payload\":\"" + wData + L"\"}";
+    webview->PostWebMessageAsJson(json.c_str());
+}
+
+void SendSoundEvent() {
+    std::string soundName = "Move";
+    if (g_board.status == GameStatus::WhiteWins || g_board.status == GameStatus::BlackWins) soundName = "Checkmate";
+    else if (g_board.status == GameStatus::Stalemate) soundName = "Draw";
+    else if (g_board.isInCheck) soundName = "Check";
     else {
-        std::cerr << "Warning: Could not load icon from " << PATH_ICON << std::endl;
+        auto last = g_board.getLastMove();
+        if (last && last->pieceCaptured != 0) soundName = "Capture";
     }
+    SendMessageToWeb(L"PLAY_SOUND", soundName);
+}
 
-    std::optional<sf::Font> fontOpt;
-    try {
-        fontOpt.emplace(PATH_FONT);
+void SendCheckHighlight() {
+    if (g_board.isInCheck) {
+        Coord kingPos = g_board.findKing(g_board.isWhiteTurn);
+        if (kingPos.x != -1) {
+            std::string file(1, 'a' + kingPos.x);
+            std::string rank = std::to_string(8 - kingPos.y);
+            SendMessageToWeb(L"HIGHLIGHT_CHECK", file + rank);
+        }
     }
-    catch (...) {
-        return -1;
+}
+
+void HandleWebMessage(const std::wstring& msg) {
+    if (msg.find(L"MOVE:") == 0) {
+        std::wstring moveStr = msg.substr(5);
+        if (moveStr.length() < 4) return;
+        int fx = moveStr[0] - 'a'; int fy = 8 - (moveStr[1] - '0');
+        int tx = moveStr[2] - 'a'; int ty = 8 - (moveStr[3] - '0');
+
+        std::string san;
+        bool moved = g_board.tryMove({ fx, fy }, { tx, ty }, san);
+
+        if (g_board.status == GameStatus::Promoting) {
+            SendMessageToWeb(L"PROMOTION_REQUIRED", "");
+        }
+        else {
+            if (!moved) {
+                SendMessageToWeb(L"INVALID", "");
+                SendMessageToWeb(L"PLAY_SOUND", "Error");
+            }
+            else {
+                std::string payload = san + "|" + g_board.getFen();
+                SendMessageToWeb(L"MOVE_SUCCESS", payload);
+                SendSoundEvent();
+                SendCheckHighlight();
+                if (g_board.status == GameStatus::WhiteWins) SendMessageToWeb(L"GAME_OVER", "White Wins");
+                if (g_board.status == GameStatus::BlackWins) SendMessageToWeb(L"GAME_OVER", "Black Wins");
+            }
+        }
     }
-    const sf::Font& font = *fontOpt;
+    else if (msg.find(L"PROMOTE:") == 0) {
+        char typeChar = (char)msg[8];
+        int p = 0;
+        if (typeChar == 'q') p = 5; else if (typeChar == 'r') p = 4;
+        else if (typeChar == 'b') p = 3; else if (typeChar == 'n') p = 2;
+        if (!g_board.isWhiteTurn) p = -p;
 
-    ResourceManager res;
-    Board gameBoard;
-    ControlPanel panel(font);
+        std::string san;
+        g_board.finalizePromotion(p, san);
 
-    sf::Vector2i selectedSquare = { -1, -1 };
-    std::vector<sf::Vector2i> validMoves;
-    sf::RectangleShape highlightRect({ CELL_SIZE, CELL_SIZE });
-    sf::CircleShape hintDot(CELL_SIZE / 8.0f);
-    hintDot.setFillColor(HIGHLIGHT_COLOR);
-    hintDot.setOrigin({ hintDot.getRadius(), hintDot.getRadius() });
-
-    sf::Sprite sBoard(res.getBoardTexture());
-
-    float boardScale = 1.0f;
-    float boardOffsetX = 0.0f;
-    float boardOffsetY = 0.0f;
-
-    while (window.isOpen()) {
-        while (const std::optional event = window.pollEvent()) {
-            if (event->is<sf::Event::Closed>()) window.close();
-
-            if (const auto* resized = event->getIf<sf::Event::Resized>()) {
-                sf::FloatRect visibleArea({ 0.f, 0.f }, { static_cast<float>(resized->size.x), static_cast<float>(resized->size.y) });
-                window.setView(sf::View(visibleArea));
-            }
-
-            if (panel.handleEvent(*event, window, gameBoard)) {
-                selectedSquare = { -1, -1 };
-                validMoves.clear();
-                continue;
-            }
-
-            if (const auto* mouse = event->getIf<sf::Event::MouseButtonPressed>()) {
-                if (mouse->button == sf::Mouse::Button::Left) {
-                    float mx = static_cast<float>(mouse->position.x);
-                    float my = static_cast<float>(mouse->position.y);
-
-                    float localX = (mx - boardOffsetX) / boardScale;
-                    float localY = (my - boardOffsetY) / boardScale;
-
-                    if (localX >= 0 && localX < CELL_SIZE * 8 && localY >= 0 && localY < CELL_SIZE * 8) {
-                        int x = static_cast<int>(localX / CELL_SIZE);
-                        int y = static_cast<int>(localY / CELL_SIZE);
-
-                        if (gameBoard.status == GameStatus::Promoting) {
-                            int promoX = gameBoard.promotionEnd.x;
-                            if (x == promoX) {
-                                bool white = gameBoard.isWhiteTurn;
-                                int type = 0;
-                                if (white) {
-                                    if (y == 0) type = 5; else if (y == 1) type = 4;
-                                    else if (y == 2) type = 3; else if (y == 3) type = 2;
-                                }
-                                else {
-                                    if (y == 7) type = -5; else if (y == 6) type = -4;
-                                    else if (y == 5) type = -3; else if (y == 4) type = -2;
-                                }
-                                if (type != 0) {
-                                    gameBoard.finalizePromotion(type);
-                                    res.playSound(false);
-                                }
-                            }
-                        }
-                        else {
-                            if (selectedSquare.x == -1) {
-                                int p = gameBoard.getPieceAt(x, y);
-                                if (p != 0 && (p > 0) == gameBoard.isWhiteTurn) {
-                                    selectedSquare = { x, y };
-                                    validMoves = gameBoard.getValidMoves(selectedSquare);
-                                }
-                            }
-                            else {
-                                int target = gameBoard.getPieceAt(x, y);
-                                bool self = (target != 0) && ((target > 0) == gameBoard.isWhiteTurn);
-                                if (self) {
-                                    selectedSquare = { x, y };
-                                    validMoves = gameBoard.getValidMoves(selectedSquare);
-                                }
-                                else {
-                                    bool moved = gameBoard.tryMove(selectedSquare, { x, y });
-                                    if (moved) {
-                                        if (auto last = gameBoard.getLastMove()) res.playSound(last->pieceCaptured != 0);
-                                        selectedSquare = { -1, -1 };
-                                        validMoves.clear();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    else {
-                        selectedSquare = { -1, -1 };
-                        validMoves.clear();
-                    }
-                }
-                else if (mouse->button == sf::Mouse::Button::Right) {
-                    selectedSquare = { -1, -1 };
-                    validMoves.clear();
-                }
-            }
+        std::string payload = san + "|" + g_board.getFen();
+        SendMessageToWeb(L"MOVE_SUCCESS", payload);
+        SendSoundEvent();
+        SendCheckHighlight();
+    }
+    else if (msg.find(L"GET_MOVES:") == 0) {
+        std::wstring coord = msg.substr(10);
+        if (coord.length() >= 2) {
+            int x = coord[0] - 'a'; int y = 8 - (coord[1] - '0');
+            std::string moves = g_board.getValidMovesStr(x, y);
+            std::wstring wMoves(moves.begin(), moves.end());
+            std::wstring json = L"{\"type\":\"VALID_MOVES\", \"payload\":\"" + wMoves + L"\"}";
+            webview->PostWebMessageAsJson(json.c_str());
         }
+    }
+    else if (msg.find(L"SET_FEN:") == 0) {
+        std::wstring wFen = msg.substr(8);
+        std::string fen(wFen.begin(), wFen.end());
+        g_board.loadFen(fen);
+        SendMessageToWeb(L"UPDATE_FEN", g_board.getFen());
+    }
+    else if (msg.find(L"GET_FEN") == 0) {
+        SendMessageToWeb(L"UPDATE_FEN", g_board.getFen());
+    }
+}
 
-        sf::Vector2u winSize = window.getSize();
-        float panelW = (winSize.x < 600) ? 300.f : 400.f;
-        float boardAreaW = static_cast<float>(winSize.x) - panelW;
-        float boardAreaH = static_cast<float>(winSize.y);
-
-        float rawBoardSize = CELL_SIZE * 8;
-        float scaleX = boardAreaW / rawBoardSize;
-        float scaleY = boardAreaH / rawBoardSize;
-        boardScale = std::min(scaleX, scaleY);
-        boardScale *= 0.95f;
-
-        boardOffsetX = (boardAreaW - rawBoardSize * boardScale) / 2.0f;
-        boardOffsetY = (boardAreaH - rawBoardSize * boardScale) / 2.0f;
-
-        window.clear();
-
-        sf::Vector2u texSize = res.getBoardTexture().getSize();
-        if (texSize.x > 0) {
-            sBoard.setScale({
-                (rawBoardSize / static_cast<float>(texSize.x)) * boardScale,
-                (rawBoardSize / static_cast<float>(texSize.y)) * boardScale
-                });
-            sBoard.setPosition({ boardOffsetX, boardOffsetY });
-            window.draw(sBoard);
+LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_SIZE:
+        if (webviewController != nullptr) {
+            RECT bounds; GetClientRect(hWnd, &bounds);
+            webviewController->put_Bounds(bounds);
         }
-
-        auto drawOnBoard = [&](sf::Shape& shape, int x, int y) {
-            shape.setScale({ boardScale, boardScale });
-            shape.setPosition({
-                boardOffsetX + static_cast<float>(x) * CELL_SIZE * boardScale,
-                boardOffsetY + static_cast<float>(y) * CELL_SIZE * boardScale
-                });
-            window.draw(shape);
-            };
-
-        if (selectedSquare.x != -1) {
-            highlightRect.setFillColor(HIGHLIGHT_COLOR);
-            drawOnBoard(highlightRect, selectedSquare.x, selectedSquare.y);
-
-            for (auto& m : validMoves) {
-                if (gameBoard.getPieceAt(m.x, m.y) != 0) {
-                    highlightRect.setPosition({
-                        boardOffsetX + static_cast<float>(m.x) * CELL_SIZE * boardScale,
-                        boardOffsetY + static_cast<float>(m.y) * CELL_SIZE * boardScale
-                        });
-                    highlightRect.setScale({ boardScale, boardScale });
-                    window.draw(highlightRect);
-                }
-                else {
-                    hintDot.setPosition({
-                        boardOffsetX + (static_cast<float>(m.x) + 0.5f) * CELL_SIZE * boardScale,
-                        boardOffsetY + (static_cast<float>(m.y) + 0.5f) * CELL_SIZE * boardScale
-                        });
-                    hintDot.setScale({ boardScale, boardScale });
-                    window.draw(hintDot);
-                }
-            }
-        }
-
-        if (gameBoard.status == GameStatus::Playing) {
-            sf::Vector2i kPos = gameBoard.findKing(gameBoard.isWhiteTurn);
-            if (kPos.x != -1 && Rules::isSquareAttacked(gameBoard, kPos, !gameBoard.isWhiteTurn)) {
-                highlightRect.setFillColor(CHECK_COLOR);
-                drawOnBoard(highlightRect, kPos.x, kPos.y);
-            }
-        }
-
-        for (int i = 0; i < 8; i++) {
-            for (int j = 0; j < 8; j++) {
-                int code = gameBoard.getPieceAt(j, i);
-                if (code != 0) {
-                    const sf::Texture& t = res.getTexture(code);
-                    sf::Sprite s(t);
-                    if (t.getSize().x > 0) {
-                        float baseScale = 90.0f / static_cast<float>(t.getSize().x);
-                        s.setScale({ baseScale * boardScale, baseScale * boardScale });
-                        s.setPosition({
-                            boardOffsetX + (static_cast<float>(j) * CELL_SIZE + 5.0f) * boardScale,
-                            boardOffsetY + (static_cast<float>(i) * CELL_SIZE + 5.0f) * boardScale
-                            });
-                        window.draw(s);
-                    }
-                }
-            }
-        }
-
-        if (gameBoard.status == GameStatus::Promoting) {
-            int x = gameBoard.promotionEnd.x;
-            bool white = gameBoard.isWhiteTurn;
-            sf::RectangleShape bgRect({ CELL_SIZE, CELL_SIZE * 4 });
-            bgRect.setFillColor(PROMO_BG_COLOR);
-
-            float startY = white ? 0.f : (CELL_SIZE * 4);
-            bgRect.setSize({ CELL_SIZE * boardScale, CELL_SIZE * 4 * boardScale });
-            bgRect.setPosition({
-                boardOffsetX + static_cast<float>(x) * CELL_SIZE * boardScale,
-                boardOffsetY + startY * boardScale
-                });
-            window.draw(bgRect);
-
-            int pieces[] = { 5, 4, 3, 2 };
-            for (int i = 0; i < 4; ++i) {
-                int pCode = white ? pieces[i] : -pieces[i];
-                float dy = white ? (static_cast<float>(i) * CELL_SIZE) : ((7.f - static_cast<float>(i)) * CELL_SIZE);
-
-                const sf::Texture& t = res.getTexture(pCode);
-                sf::Sprite s(t);
-                if (t.getSize().x > 0) {
-                    float sc = 90.0f / static_cast<float>(t.getSize().x);
-                    s.setScale({ sc * boardScale, sc * boardScale });
-                    s.setPosition({
-                        boardOffsetX + (static_cast<float>(x) * CELL_SIZE + 5.f) * boardScale,
-                        boardOffsetY + (dy + 5.f) * boardScale
-                        });
-                    window.draw(s);
-                }
-            }
-        }
-
-        // [修改] 传递 board 而不是 board.history
-        panel.draw(window, gameBoard);
-        window.display();
+        break;
+    case WM_DESTROY: PostQuitMessage(0); break;
+    default: return DefWindowProc(hWnd, message, wParam, lParam);
     }
     return 0;
+}
+
+int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    g_board.reset();
+
+    WNDCLASSEX wc = { sizeof(WNDCLASSEX), CS_HREDRAW | CS_VREDRAW, WndProc, 0, 0, hInstance, nullptr, nullptr, (HBRUSH)(COLOR_WINDOW + 1), nullptr, L"MyChessWindow", nullptr };
+    RegisterClassEx(&wc);
+    HWND hWnd = CreateWindow(L"MyChessWindow", L"MyChess - Lichess Style", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, 0, 1200, 800, nullptr, nullptr, hInstance, nullptr);
+    ShowWindow(hWnd, nCmdShow);
+
+    wchar_t buffer[MAX_PATH]; GetModuleFileName(NULL, buffer, MAX_PATH);
+    fs::path exePath(buffer);
+    fs::path htmlPath = exePath.parent_path() / "WebUI" / "index.html";
+
+    if (!fs::exists(htmlPath)) {
+        MessageBox(hWnd, (L"File not found:\n" + htmlPath.wstring()).c_str(), L"Error", MB_ICONERROR);
+        return -1;
+    }
+
+    std::wstring finalHtmlPath = fs::absolute(htmlPath).wstring();
+    std::replace(finalHtmlPath.begin(), finalHtmlPath.end(), L'\\', L'/');
+    std::wstring fileUrl = L"file:///" + finalHtmlPath;
+
+    CreateCoreWebView2EnvironmentWithOptions(nullptr, nullptr, nullptr,
+        Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+            [hWnd, fileUrl](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+                if (FAILED(result) || !env) return result;
+                env->CreateCoreWebView2Controller(hWnd,
+                    Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+                        // [关键修复] 捕获 hWnd，避免编译错误
+                        [env, fileUrl, hWnd](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+                            if (controller != nullptr) {
+                                webviewController = controller;
+                                webviewController->get_CoreWebView2(&webview);
+                                RECT bounds; GetClientRect(hWnd, &bounds);
+                                webviewController->put_Bounds(bounds);
+                                webview->add_WebMessageReceived(
+                                    Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+                                        [](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) {
+                                            LPWSTR json; args->get_WebMessageAsJson(&json);
+                                            std::wstring msg(json);
+                                            if (msg.length() >= 2 && msg.front() == '"') msg = msg.substr(1, msg.length() - 2);
+                                            HandleWebMessage(msg);
+                                            CoTaskMemFree(json);
+                                            return S_OK;
+                                        }).Get(), nullptr);
+                                webview->add_NavigationCompleted(
+                                    Callback<ICoreWebView2NavigationCompletedEventHandler>(
+                                        [](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+                                            SendMessageToWeb(L"UPDATE_FEN", g_board.getFen());
+                                            return S_OK;
+                                        }).Get(), nullptr);
+                                webview->Navigate(fileUrl.c_str());
+                            }
+                            return S_OK;
+                        }).Get());
+                return S_OK;
+            }).Get());
+
+    MSG msg;
+    while (GetMessage(&msg, nullptr, 0, 0)) { TranslateMessage(&msg); DispatchMessage(&msg); }
+    return (int)msg.wParam;
 }

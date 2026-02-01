@@ -1,5 +1,5 @@
 #pragma once
-#include <SFML/Graphics.hpp>
+#include "Common.h"
 #include "History.h"
 #include "Rules.h" 
 #include <optional>
@@ -16,36 +16,45 @@ public:
     bool isWhiteTurn;
     GameStatus status;
     History history;
+    bool isInCheck = false;
+    std::string initialBaseFen;
 
-    bool wKingMoved = false;
-    bool bKingMoved = false;
-    bool wRookLMoved = false;
-    bool wRookRMoved = false;
-    bool bRookLMoved = false;
-    bool bRookRMoved = false;
+    // Castling flags
+    bool wKingMoved = false; bool bKingMoved = false;
+    bool wRookLMoved = false; bool wRookRMoved = false;
+    bool bRookLMoved = false; bool bRookRMoved = false;
 
-    sf::Vector2i promotionStart;
-    sf::Vector2i promotionEnd;
+    Coord promotionStart;
+    Coord promotionEnd;
 
     int getPieceAt(int x, int y) const;
     std::optional<MoveRecord> getLastMove() const;
     bool hasKingMoved(bool white) const;
     bool hasRookMoved(bool white, bool right) const;
-
-    // [修复 C3861] 声明 findKing
-    sf::Vector2i findKing(bool isWhite) const;
+    Coord findKing(bool isWhite) const;
 
     void reset();
     void rebuild();
+    void loadFen(const std::string& fen);
+    std::string getFen() const;
+    void setPieceAt(int x, int y, int piece);
 
-    std::vector<sf::Vector2i> getValidMoves(sf::Vector2i start);
-    bool tryMove(sf::Vector2i start, sf::Vector2i end);
-    void finalizePromotion(int pieceCode);
+    std::string getValidMovesStr(int x, int y);
+    std::vector<Coord> getValidMoves(Coord start);
 
-    void stepForward() { history.stepForward(); rebuild(); }
-    void stepBackward() { history.stepBackward(); rebuild(); }
+    // 尝试移动，如果成功返回 true，并填充 SAN 字符串供前端显示
+    bool tryMove(Coord start, Coord end, std::string& outSan);
+
+    void finalizePromotion(int pieceCode, std::string& outSan);
+
+    void stepForward();
+    void stepBackward();
+
+    // [新增] 生成标准代数记谱法 (SAN)
+    std::string generateSan(Coord start, Coord end, int piece, bool isCapture, bool isPromo, int promoPiece);
 
 private:
     void applyMoveInternal(const MoveRecord& move);
-    std::string generateSAN(sf::Vector2i start, sf::Vector2i end, int piece, bool capture, bool isCastleS, bool isCastleL);
+    void applyFenInternal(const std::string& fen);
+    char pieceToChar(int p) const;
 };

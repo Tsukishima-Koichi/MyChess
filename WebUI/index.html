@@ -1,0 +1,57 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Chess Application</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="menubar">
+        <div class="menu-item">
+            Game
+            <div class="dropdown">
+                <div class="dropdown-item" onclick="chessApp.resetBoard()">New Game</div>
+            </div>
+        </div>
+        <div class="menu-item">
+            Theme
+            <div class="dropdown">
+                <div class="dropdown-item" onclick="chessApp.changeBoardTheme('brown')">Board: Brown</div>
+                <div class="dropdown-item" onclick="chessApp.changeBoardTheme('blue')">Board: Blue</div>
+            </div>
+        </div>
+        <div class="menu-item">
+            Pieces
+            <div class="dropdown">
+                <div class="dropdown-item" onclick="chessApp.changePieceTheme('icpieces')">Set: Alpha (SVG)</div>
+                <div class="dropdown-item" onclick="chessApp.changePieceTheme('mpchess')">Set: Merida (PNG)</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-container">
+        <div id="board-area">
+            <div id="board" class="theme-brown"></div>
+            <input type="text" id="fen-input" spellcheck="false" autocomplete="off" title="Current FEN (Press Enter to load)">
+        </div>
+        <div class="sidebar">
+            <div class="panel-header">Main Line (Game)</div>
+            <div id="move-list" class="move-list"></div>
+            <div class="panel-header" style="border-top:1px solid #404040; font-size:12px;">Active Branch</div>
+            <div class="variations-box" id="variations-box"></div>
+            <div class="panel-controls">
+                <button class="control-btn" onclick="chessApp.navStart()">&#171;</button>
+                <button class="control-btn" onclick="chessApp.navPrev()">&#8249;</button>
+                <button class="control-btn" onclick="chessApp.navNext()">&#8250;</button>
+                <button class="control-btn" onclick="chessApp.navEnd()">&#187;</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="promotion-modal"></div>
+    <div id="game-over">White Wins!</div>
+    <div id="context-menu"></div>
+
+    <script src="script.js"></script>
+</body>
+</html>

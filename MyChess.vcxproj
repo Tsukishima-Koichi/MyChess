@@ -20,37 +20,37 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Resource\Board.cpp" />
-    <ClCompile Include="Resource\ControlPanel.cpp" />
     <ClCompile Include="Resource\History.cpp" />
     <ClCompile Include="Resource\main.cpp" />
-    <ClCompile Include="Resource\ResourceManager.cpp" />
     <ClCompile Include="Resource\Rules.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="Source\board\blue.png" />
-    <Image Include="Source\board\blue.thumbnail.png" />
-    <Image Include="Source\board\brown.png" />
-    <Image Include="Source\board\brown.thumbnail.png" />
-    <Image Include="Source\piece\mpchess\bB.png" />
-    <Image Include="Source\piece\mpchess\bK.png" />
-    <Image Include="Source\piece\mpchess\bN.png" />
-    <Image Include="Source\piece\mpchess\bP.png" />
-    <Image Include="Source\piece\mpchess\bQ.png" />
-    <Image Include="Source\piece\mpchess\bR.png" />
-    <Image Include="Source\piece\mpchess\wB.png" />
-    <Image Include="Source\piece\mpchess\wK.png" />
-    <Image Include="Source\piece\mpchess\wN.png" />
-    <Image Include="Source\piece\mpchess\wP.png" />
-    <Image Include="Source\piece\mpchess\wQ.png" />
-    <Image Include="Source\piece\mpchess\wR.png" />
+    <ClInclude Include="Header\Board.h" />
+    <ClInclude Include="Header\Common.h" />
+    <ClInclude Include="Header\Config.h" />
+    <ClInclude Include="Header\History.h" />
+    <ClInclude Include="Header\Rules.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Header\Board.h" />
-    <ClInclude Include="Header\Config.h" />
-    <ClInclude Include="Header\ControlPanel.h" />
-    <ClInclude Include="Header\History.h" />
-    <ClInclude Include="Header\ResourceManager.h" />
-    <ClInclude Include="Header\Rules.h" />
+    <None Include="packages.config" />
+    <None Include="WebUI\index.html" />
+    <None Include="WebUI\Script.js" />
+    <None Include="WebUI\source\piece\icpieces\bB.svg" />
+    <None Include="WebUI\source\piece\icpieces\bK.svg" />
+    <None Include="WebUI\source\piece\icpieces\bN.svg" />
+    <None Include="WebUI\source\piece\icpieces\bP.svg" />
+    <None Include="WebUI\source\piece\icpieces\bQ.svg" />
+    <None Include="WebUI\source\piece\icpieces\bR.svg" />
+    <None Include="WebUI\source\piece\icpieces\wB.svg" />
+    <None Include="WebUI\source\piece\icpieces\wK.svg" />
+    <None Include="WebUI\source\piece\icpieces\wN.svg" />
+    <None Include="WebUI\source\piece\icpieces\wP.svg" />
+    <None Include="WebUI\source\piece\icpieces\wQ.svg" />
+    <None Include="WebUI\source\piece\icpieces\wR.svg" />
+    <None Include="WebUI\style.css" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="WebUI\source\board\blue.png" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
@@ -139,14 +139,17 @@
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir)Header;$(SolutionDir)packages\SFML-3.0.2\include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Header</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
-      <SubSystem>Console</SubSystem>
+      <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(SolutionDir)packages\SFML-3.0.2\lib</AdditionalLibraryDirectories>
-      <AdditionalDependencies>sfml-graphics-d.lib;sfml-window-d.lib;sfml-system-d.lib;sfml-audio-d.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>
+      </AdditionalLibraryDirectories>
     </Link>
+    <PostBuildEvent>
+      <Command>xcopy /Y /E /I "$(ProjectDir)WebUI" "$(OutDir)WebUI"</Command>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
@@ -157,17 +160,25 @@
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(SolutionDir)packages\SFML-3.0.2\include;$(ProjectDir)Header</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Header</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(SolutionDir)packages\SFML-3.0.2\lib</AdditionalLibraryDirectories>
-      <AdditionalDependencies>sfml-graphics.lib;sfml-window.lib;sfml-system.lib;sfml-audio.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>
+      </AdditionalLibraryDirectories>
+      <AdditionalDependencies>%(AdditionalDependencies)</AdditionalDependencies>
       <EntryPointSymbol>mainCRTStartup</EntryPointSymbol>
     </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
+    <Import Project="..\packages\Microsoft.Web.WebView2.1.0.3719.77\build\native\Microsoft.Web.WebView2.targets" Condition="Exists('..\packages\Microsoft.Web.WebView2.1.0.3719.77\build\native\Microsoft.Web.WebView2.targets')" />
   </ImportGroup>
+  <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <ErrorText>This project references NuGet package(s) that are missing on this computer. Use NuGet Package Restore to download them.  For more information, see http://go.microsoft.com/fwlink/?LinkID=322105. The missing file is {0}.</ErrorText>
+    </PropertyGroup>
+    <Error Condition="!Exists('..\packages\Microsoft.Web.WebView2.1.0.3719.77\build\native\Microsoft.Web.WebView2.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\Microsoft.Web.WebView2.1.0.3719.77\build\native\Microsoft.Web.WebView2.targets'))" />
+  </Target>
 </Project>

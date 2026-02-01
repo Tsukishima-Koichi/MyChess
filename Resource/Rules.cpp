@@ -1,9 +1,9 @@
-#include "Rules.h"
-#include "Board.h"
+#include "../Header/Rules.h"
+#include "../Header/Board.h"
 #include <cmath>
 #include <algorithm>
 
-bool Rules::isPathClear(const Board& board, sf::Vector2i start, sf::Vector2i end) {
+bool Rules::isPathClear(const Board& board, Coord start, Coord end) {
     int dx = end.x - start.x;
     int dy = end.y - start.y;
     int steps = std::max(std::abs(dx), std::abs(dy));
@@ -16,7 +16,7 @@ bool Rules::isPathClear(const Board& board, sf::Vector2i start, sf::Vector2i end
     return true;
 }
 
-bool Rules::isPseudoLegal(const Board& board, sf::Vector2i start, sf::Vector2i end) {
+bool Rules::isPseudoLegal(const Board& board, Coord start, Coord end) {
     if (start == end) return false;
 
     int piece = board.getPieceAt(start.x, start.y);
@@ -27,7 +27,6 @@ bool Rules::isPseudoLegal(const Board& board, sf::Vector2i start, sf::Vector2i e
     int absDx = std::abs(dx);
     int absDy = std::abs(dy);
 
-    // 不能吃己方
     if (target != 0 && (piece > 0) == (target > 0)) return false;
 
     bool isWhite = (piece > 0);
@@ -48,28 +47,19 @@ bool Rules::isPseudoLegal(const Board& board, sf::Vector2i start, sf::Vector2i e
         }
         return false;
     }
-    case 2: // Knight
-        return (absDx == 1 && absDy == 2) || (absDx == 2 && absDy == 1);
-    case 3: // Bishop
-        return (absDx == absDy) && isPathClear(board, start, end);
-    case 4: // Rook
-        return (dx == 0 || dy == 0) && isPathClear(board, start, end);
-    case 5: // Queen
-        return (dx == 0 || dy == 0 || absDx == absDy) && isPathClear(board, start, end);
+    case 2: return (absDx == 1 && absDy == 2) || (absDx == 2 && absDy == 1);
+    case 3: return (absDx == absDy) && isPathClear(board, start, end);
+    case 4: return (dx == 0 || dy == 0) && isPathClear(board, start, end);
+    case 5: return (dx == 0 || dy == 0 || absDx == absDy) && isPathClear(board, start, end);
     case 6: // King
-        // [修复] 明确的国王移动逻辑
-        // 普通移动 (包括斜向)
         if (absDx <= 1 && absDy <= 1) return true;
-
-        // 王车易位
         if (canCastle(board, start, end)) return true;
-
         return false;
     }
     return false;
 }
 
-bool Rules::canCastle(const Board& board, sf::Vector2i start, sf::Vector2i end) {
+bool Rules::canCastle(const Board& board, Coord start, Coord end) {
     int piece = board.getPieceAt(start.x, start.y);
     if (std::abs(piece) != 6) return false;
 
@@ -88,27 +78,21 @@ bool Rules::canCastle(const Board& board, sf::Vector2i start, sf::Vector2i end) 
     if (board.getPieceAt(rookX, y) != expectRook) return false;
 
     if (board.hasRookMoved(isWhite, isShort)) return false;
-
     if (!isPathClear(board, start, { rookX, y })) return false;
-
     if (isSquareAttacked(board, start, !isWhite)) return false;
-
-    int step = isShort ? 1 : -1;
-    if (isSquareAttacked(board, { start.x + step, y }, !isWhite)) return false;
-
+    if (isSquareAttacked(board, { start.x + (isShort ? 1 : -1), y }, !isWhite)) return false;
     if (isSquareAttacked(board, end, !isWhite)) return false;
 
     return true;
 }
 
-bool Rules::canEnPassant(const Board& board, sf::Vector2i start, sf::Vector2i end) {
+bool Rules::canEnPassant(const Board& board, Coord start, Coord end) {
     auto lastMoveOpt = board.getLastMove();
     if (!lastMoveOpt.has_value()) return false;
     const auto& last = *lastMoveOpt;
 
     if (std::abs(last.pieceMoved) != 1) return false;
     if (std::abs(last.start.y - last.end.y) != 2) return false;
-
     if (last.end.y != start.y) return false;
     if (std::abs(last.end.x - start.x) != 1) return false;
 
@@ -118,7 +102,7 @@ bool Rules::canEnPassant(const Board& board, sf::Vector2i start, sf::Vector2i en
     return false;
 }
 
-bool Rules::isSquareAttacked(const Board& board, sf::Vector2i square, bool byWhite) {
+bool Rules::isSquareAttacked(const Board& board, Coord square, bool byWhite) {
     for (int i = 0; i < 8; ++i) {
         for (int j = 0; j < 8; ++j) {
             int p = board.getPieceAt(j, i);
@@ -126,14 +110,12 @@ bool Rules::isSquareAttacked(const Board& board, sf::Vector2i square, bool byWhi
             bool isPieceWhite = (p > 0);
 
             if (isPieceWhite == byWhite) {
-                // 简化判定，防止递归
                 int type = std::abs(p);
                 if (type == 6) { // King
                     if (std::abs(j - square.x) <= 1 && std::abs(i - square.y) <= 1) return true;
                 }
                 else if (type == 1) { // Pawn
                     int dir = isPieceWhite ? -1 : 1;
-                    // 兵只能斜吃
                     if (i + dir == square.y && std::abs(j - square.x) == 1) return true;
                 }
                 else {
