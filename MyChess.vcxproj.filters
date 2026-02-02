@@ -47,9 +47,6 @@
     <ClInclude Include="Header\Board.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Header\Config.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="Header\Rules.h">
       <Filter>Header Files</Filter>
     </ClInclude>

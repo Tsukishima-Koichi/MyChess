@@ -27,7 +27,6 @@
   <ItemGroup>
     <ClInclude Include="Header\Board.h" />
     <ClInclude Include="Header\Common.h" />
-    <ClInclude Include="Header\Config.h" />
     <ClInclude Include="Header\History.h" />
     <ClInclude Include="Header\Rules.h" />
   </ItemGroup>
