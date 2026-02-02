@@ -28,6 +28,9 @@
     <Filter Include="WebUI\source\sound">
       <UniqueIdentifier>{4d7bb868-8c1e-4ece-8c0d-33c047449c3c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="WebUI\source\logo">
+      <UniqueIdentifier>{aa34b761-c2d8-4abe-b97f-3efe66d35395}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Resource\main.cpp">
@@ -42,6 +45,9 @@
     <ClCompile Include="Resource\History.cpp">
       <Filter>Resource Files</Filter>
     </ClCompile>
+    <ClCompile Include="Resource\Engine.cpp">
+      <Filter>Resource Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Header\Board.h">
@@ -54,6 +60,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Header\Common.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Header\Engine.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="resource.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
@@ -109,5 +121,33 @@
     <Image Include="WebUI\source\board\blue.png">
       <Filter>WebUI\source\board</Filter>
     </Image>
+    <Image Include="WebUI\source\logo\lichess-box-1024_ico_256x256.ico">
+      <Filter>WebUI\source\logo</Filter>
+    </Image>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="MyChess.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Media Include="WebUI\source\sound\standard\Move.mp3">
+      <Filter>WebUI\source\sound</Filter>
+    </Media>
+    <Media Include="WebUI\source\sound\standard\Capture.mp3">
+      <Filter>WebUI\source\sound</Filter>
+    </Media>
+    <Media Include="WebUI\source\sound\standard\Check.mp3">
+      <Filter>WebUI\source\sound</Filter>
+    </Media>
+    <Media Include="WebUI\source\sound\standard\Checkmate.mp3">
+      <Filter>WebUI\source\sound</Filter>
+    </Media>
+    <Media Include="WebUI\source\sound\standard\Error.mp3">
+      <Filter>WebUI\source\sound</Filter>
+    </Media>
+    <Media Include="WebUI\source\sound\standard\LowTime.mp3">
+      <Filter>WebUI\source\sound</Filter>
+    </Media>
   </ItemGroup>
 </Project>

@@ -36,6 +36,19 @@
         </div>
         <div class="sidebar">
             <div class="panel-header">Main Line (Game)</div>
+            <div id="analysis-panel">
+                <div class="panel-header">
+                    <label class="switch">
+                        <input type="checkbox" id="ai-toggle">
+                        <span class="slider round"></span>
+                    </label>
+                    <span class="panel-title">Stockfish Analysis</span>
+                </div>
+                <div id="best-move-box">
+                    <span id="best-move-text">Disabled</span>
+                    <span id="evaluation-score"></span>
+                </div>
+            </div>
             <div id="move-list" class="move-list"></div>
             <div class="panel-header" style="border-top:1px solid #404040; font-size:12px;">Active Branch</div>
             <div class="variations-box" id="variations-box"></div>

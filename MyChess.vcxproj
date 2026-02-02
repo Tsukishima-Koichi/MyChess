@@ -20,6 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Resource\Board.cpp" />
+    <ClCompile Include="Resource\Engine.cpp" />
     <ClCompile Include="Resource\History.cpp" />
     <ClCompile Include="Resource\main.cpp" />
     <ClCompile Include="Resource\Rules.cpp" />
@@ -27,8 +28,10 @@
   <ItemGroup>
     <ClInclude Include="Header\Board.h" />
     <ClInclude Include="Header\Common.h" />
+    <ClInclude Include="Header\Engine.h" />
     <ClInclude Include="Header\History.h" />
     <ClInclude Include="Header\Rules.h" />
+    <ClInclude Include="resource.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
@@ -50,6 +53,18 @@
   </ItemGroup>
   <ItemGroup>
     <Image Include="WebUI\source\board\blue.png" />
+    <Image Include="WebUI\source\logo\lichess-box-1024_ico_256x256.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="MyChess.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Media Include="WebUI\source\sound\standard\Capture.mp3" />
+    <Media Include="WebUI\source\sound\standard\Check.mp3" />
+    <Media Include="WebUI\source\sound\standard\Checkmate.mp3" />
+    <Media Include="WebUI\source\sound\standard\Error.mp3" />
+    <Media Include="WebUI\source\sound\standard\LowTime.mp3" />
+    <Media Include="WebUI\source\sound\standard\Move.mp3" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
@@ -147,7 +162,8 @@
       </AdditionalLibraryDirectories>
     </Link>
     <PostBuildEvent>
-      <Command>xcopy /Y /E /I "$(ProjectDir)WebUI" "$(OutDir)WebUI"</Command>
+      <Command>xcopy /Y /E /I "$(ProjectDir)WebUI" "$(OutDir)WebUI"
+xcopy /Y /D "$(ProjectDir)stockfish\stockfish-windows-x86-64-avx2.exe" "$(OutDir)"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -167,8 +183,12 @@
       <AdditionalLibraryDirectories>
       </AdditionalLibraryDirectories>
       <AdditionalDependencies>%(AdditionalDependencies)</AdditionalDependencies>
-      <EntryPointSymbol>mainCRTStartup</EntryPointSymbol>
+      <EntryPointSymbol>
+      </EntryPointSymbol>
     </Link>
+    <PostBuildEvent>
+      <Command>xcopy /Y /E /I "$(ProjectDir)WebUI" "$(OutDir)WebUI" </Command>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

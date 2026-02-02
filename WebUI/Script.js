@@ -70,6 +70,23 @@ class ChessApp {
             window.chrome.webview.postMessage("GET_FEN");
             window.chrome.webview.addEventListener('message', event => this.handleMessage(event));
         }
+
+        // AI 开关监听
+        const toggle = document.getElementById('ai-toggle');
+        if (toggle) {
+            toggle.addEventListener('change', (e) => {
+                const isAnalysing = e.target.checked;
+                const text = document.getElementById('best-move-text');
+                if (isAnalysing) {
+                    text.innerText = "Calculating...";
+                    this.sendCmd("TOGGLE_ANALYSIS:ON");
+                } else {
+                    text.innerText = "Disabled";
+                    document.getElementById('evaluation-score').innerText = "";
+                    this.sendCmd("TOGGLE_ANALYSIS:OFF");
+                }
+            });
+        }
     }
 
     createGrid() {
@@ -121,6 +138,17 @@ class ChessApp {
         }
         else if (msg.type === 'PROMOTION_REQUIRED') this.showPromotionModal();
         else if (msg.type === 'INVALID') this.clearSelection();
+
+        // [新增] 处理最佳走法显示
+        if (msg.type === 'BEST_MOVE') {
+            const moveText = msg.payload;
+            const textBox = document.getElementById('best-move-text');
+            if (document.getElementById('ai-toggle').checked) {
+                // 如果后端发来 "Move: e2e4", 我们显示 "建议: e2e4"
+                textBox.innerText = "Best Move: " + moveText;
+                // 这里可以扩展显示评分，如果C++传回来的话
+            }
+        }
     }
 
     playSound(name) {

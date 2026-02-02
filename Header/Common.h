@@ -2,7 +2,7 @@
 #include <string>
 #include <cmath>
 
-// Ìæ´ú sf::Vector2i
+
 struct Coord {
     int x;
     int y;
